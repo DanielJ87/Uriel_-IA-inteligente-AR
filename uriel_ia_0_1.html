@@ -3,10 +3,40 @@ padding:0 18px;background:linear-gradient(135deg,var(--a),var(--b));color:#08111
 footer{color:#7f8baa;font-size:11px;text-align:center;padding:14px 0 4px}
 .hidden{display:none!important}
 @media(min-width:700px){.app{padding:24px}.welcome{padding:30px}.msg{max-width:75%}}
-</style>
+#coverScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #020817;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+#coverScreen img {
+  max-width: 100%;
+  max-height: 85%;
+  object-fit: contain;
+}
+
+#startApp {
+  margin-top: 10px;
+  padding: 14px 35px;
+  border: 0;
+  border-radius: 25px;
+  background: linear-gradient(90deg, #087cff, #a020f0);
+  color: white;
+  font-size: 18px;
+  font-weight: bold;
+}
 </head>
 <body>
-<div class="app">
+<div id="coverScreen">
+  <img src="portada_uriel_ia-1.png" alt="Portada URIEL IA">
+  <button id="startApp">Comenzar</button>
+</div>
 <header>
  <div class="logo">G</div><div><h1>URIEL IA</h1><p>Tu asistente inteligente personal</p></div>
  <div class="status" id="net">Comprobando conexión…</div>
@@ -50,6 +80,8 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{doc
 $('#clearHistory').addEventListener('click',()=>{if(confirm('¿Borrar el historial guardado en este dispositivo?')){history=[];save();renderMessages()}});
 function net(){ $('#net').textContent=navigator.onLine?'Con Internet':'Sin Internet';}
 window.addEventListener('online',net);window.addEventListener('offline',net);net();renderMessages();renderHistory();
-</script>
+document.getElementById('startApp').addEventListener('click', () => {
+  document.getElementById('coverScreen').remove();
+});
 </body>
 </html>
