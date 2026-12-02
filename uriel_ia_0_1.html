@@ -1,0 +1,55 @@
+padding:0 18px;background:linear-gradient(135deg,var(--a),var(--b));color:#08111e;font-weight:800;cursor:pointer}.send:disabled{opacity:.5}
+.panel{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:18px;margin:4px 0 14px}.panel h2{margin:0 0 8px}.muted{color:var(--muted);line-height:1.5}.action{background:var(--panel2);border:1px solid var(--line);color:var(--txt);padding:11px 13px;border-radius:12px;cursor:pointer;margin:5px 5px 0 0}.field{width:100%;background:#0e1528;color:var(--txt);border:1px solid var(--line);padding:12px;border-radius:12px;margin:7px 0 14px}
+footer{color:#7f8baa;font-size:11px;text-align:center;padding:14px 0 4px}
+.hidden{display:none!important}
+@media(min-width:700px){.app{padding:24px}.welcome{padding:30px}.msg{max-width:75%}}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div class="logo">G</div><div><h1>URIEL IA</h1><p>Tu asistente inteligente personal</p></div>
+ <div class="status" id="net">Comprobando conexión…</div>
+</header>
+<nav>
+ <button class="tab active" data-page="chat">Chat</button>
+ <button class="tab" data-page="images">Imágenes</button>
+ <button class="tab" data-page="history">Historial</button>
+ <button class="tab" data-page="settings">Ajustes</button>
+</nav>
+<main>
+<section id="page-chat">
+ <div class="welcome" id="welcome"><div class="orb"></div><h2>¿En qué puedo ayudarte?</h2><p>Programación, ideas, estudio y creación de proyectos.<br>Esta es la primera maqueta de URIEL IA.</p></div>
+ <div class="messages" id="messages"></div>
+ <div class="composer"><textarea id="prompt" rows="1" placeholder="Escribí tu mensaje…"></textarea><button class="send" id="send">Enviar</button></div>
+ <p class="muted" style="font-size:11px">Motor de IA todavía sin conectar. Esta versión guarda tus conversaciones en este dispositivo.</p>
+</section>
+<section id="page-images" class="hidden">
+ <div class="panel"><h2>Generador de imágenes</h2><p class="muted">Acá estará el generador de imágenes local. Todavía no está conectado a un modelo, así que esta pantalla no crea imágenes aún.</p><label for="imagePrompt">Describí la imagen que querés crear</label><textarea class="field" id="imagePrompt" rows="3" placeholder="Ej.: un castillo fantástico al atardecer…"></textarea><button class="action" disabled>Generador pendiente de integrar</button></div>
+</section>
+<section id="page-history" class="hidden">
+ <div class="panel"><h2>Historial</h2><p class="muted">Tus mensajes se guardan localmente en este navegador.</p><div id="historyList"></div><button class="action" id="clearHistory">Borrar historial de este dispositivo</button></div>
+</section>
+<section id="page-settings" class="hidden">
+ <div class="panel"><h2>Configuración</h2><p class="muted">Versión de interfaz: 0.1 · Motor IA: pendiente · Modo local: pendiente de integrar.</p><p class="muted">No ingreses contraseñas ni claves API en esta maqueta. Cuando conectemos un servicio online, las claves deberán quedar protegidas en un servidor.</p></div>
+</section>
+</main>
+<footer>URIEL IA 0.1 · Prototipo de interfaz · Sin motor de IA conectado</footer>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const messages=$('#messages'), promptBox=$('#prompt');
+let history=JSON.parse(localStorage.getItem('uriel_ia_history_v01')||'[]');
+function save(){localStorage.setItem('uriel_ia_history_v01',JSON.stringify(history));renderHistory()}
+function addMessage(role,text){history.push({role,text,at:new Date().toISOString()});save();renderMessages()}
+function renderMessages(){messages.innerHTML='';history.forEach(m=>{const d=document.createElement('div');d.className='msg '+(m.role==='user'?'user':'assistant');d.textContent=m.text;messages.appendChild(d)});$('#welcome').classList.toggle('hidden',history.length>0)}
+function renderHistory(){const el=$('#historyList');el.innerHTML=history.length?'': '<p class="muted">Todavía no hay conversaciones.</p>';history.slice().reverse().slice(0,30).forEach(m=>{const p=document.createElement('p');p.className='muted';p.textContent=(m.role==='user'?'Vos: ':'GÉNESIS: ')+m.text.slice(0,100);el.appendChild(p)})}
+function send(){const t=promptBox.value.trim();if(!t)return;addMessage('user',t);promptBox.value='';addMessage('assistant','La interfaz recibió tu mensaje. El motor de inteligencia artificial todavía no está conectado; ese será el próximo paso del proyecto.');}
+$('#send').addEventListener('click',send);promptBox.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('main section').forEach(s=>s.classList.toggle('hidden',s.id!=='page-'+b.dataset.page));if(b.dataset.page==='history')renderHistory()}));
+$('#clearHistory').addEventListener('click',()=>{if(confirm('¿Borrar el historial guardado en este dispositivo?')){history=[];save();renderMessages()}});
+function net(){ $('#net').textContent=navigator.onLine?'Con Internet':'Sin Internet';}
+window.addEventListener('online',net);window.addEventListener('offline',net);net();renderMessages();renderHistory();
+</script>
+</body>
+</html>
