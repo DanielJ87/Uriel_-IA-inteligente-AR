@@ -1,20 +1,29 @@
-# Usamos node 20 alpine (liviano)
+
+# =====================================
+# URIEL IA - DOCKER CONFIGURATION
+# =====================================
+
 FROM node:20-alpine
 
-# Carpeta de trabajo
+# Directorio de trabajo
 WORKDIR /app
 
-# Copiamos primero solo los archivos de dependencias (para aprovechar el caché)
+# Copiar archivos de dependencias
 COPY package*.json ./
 
-# Instalamos las dependencias
-RUN npm install
+# Instalar dependencias
+RUN npm install --omit=dev
 
-# Copiamos el resto de los archivos
+# Copiar el proyecto
 COPY . .
 
-# Puerto que usará el servidor
-EXPOSE 3000
+# Puerto utilizado por Render
+ENV NODE_ENV=production
+ENV PORT=10000
 
-# Comando para iniciar
+# Puerto del servidor
+EXPOSE 10000
+
+# Iniciar URIEL IA
 CMD ["npm", "start"]
+
