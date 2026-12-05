@@ -1,0 +1,20 @@
+# Usamos node 20 alpine (liviano)
+FROM node:20-alpine
+
+# Carpeta de trabajo
+WORKDIR /app
+
+# Copiamos primero solo los archivos de dependencias (para aprovechar el caché)
+COPY package*.json ./
+
+# Instalamos las dependencias
+RUN npm install
+
+# Copiamos el resto de los archivos
+COPY . .
+
+# Puerto que usará el servidor
+EXPOSE 3000
+
+# Comando para iniciar
+CMD ["npm", "start"]
