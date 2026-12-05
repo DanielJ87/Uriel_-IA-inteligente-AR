@@ -3,313 +3,166 @@ import { GoogleGenAI } from "@google/genai";
 import path from "node:path";
 
 const app = express();
-const PORT = process.env.PORT || 10000;
+const PORT = Number(process.env.PORT) || 10000;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
+app.disable("x-powered-by");
 app.use(express.json({ limit: "2mb" }));
 
-app.get("/", (req, res) => {
- res.sendFile(path.join(process.cwd(), "index.html"));
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(process.cwd(), "index.html"));
 });
 
-const ai = GEMINI_API_KEY
- ? new GoogleGenAI({ apiKey: GEMINI_API_KEY })
- : null;
-
-app.get("/health", (req, res) => {
- res.json({
- status: "ok",
- service: "URIEL IA",
- version: "2.0.0-base",
- date: new Date().toISOString(),
- aiConfigured: Boolean(GEMINI_API_KEY)
- });
+app.get("/health", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    service: "URIEL IA",
+    version: "2.2.0",
+    aiConfigured: Boolean(GEMINI_API_KEY),
+    date: new Date().toISOString()
+  });
 });
 
-app.get("/api/capabilities", (req, res) => {
- res.json({
- chat: { status: GEMINI_API_KEY ? "configured" : "needs_api_key" },
- images: { status: GEMINI_API_KEY ? "provider_configured_check_model_access" : "needs_api_key" },
- stickers: { status: GEMINI_API_KEY ? "provider_configured_check_model_access" : "needs_api_key" },
- music: { status: GEMINI_API_KEY ? "provider_configured_check_model_access" : "needs_api_key" },
- video: { status: "integration_pending" },
- voice: { status: "integration_pending" },
- offline: { status: "local_chat_history_only" }
- });
+app.get("/api/capabilities", (_req, res) => {
+  res.json({
+    chat: { status: GEMINI_API_KEY ? "ready_if_key_valid" : "needs_api_key" },
+    images: { status: "experimental_model_access_required" },
+    stickers: { status: "experimental_model_access_required" },
+    music: { status: "not_enabled" },
+    video: { status: "not_enabled" },
+    voice: { status: "browser_speech_if_supported" },
+    history: { status: "saved_in_this_browser_only" }
+  });
 });
 
-app.get("/api/date", (req, res) => {
- const now = new Date();
- res.json({
- iso: now.toISOString(),
- date: new Intl.DateTimeFormat("es-AR", {
- timeZone: "America/Argentina/Cordoba",
- dateStyle: "full"
- }).format(now),
- time: new Intl.DateTimeFormat("es-AR", {
- timeZone: "America/Argentina/Cordoba",
- timeStyle: "medium"
- }).format(now),
- year: new Intl.DateTimeFormat("es-AR", {
- timeZone: "America/Argentina/Cordoba",
- year: "numeric"
- }).format(now)
- });
+app.get("/api/date", (_req, res) => {
+  const now = new Date();
+  res.json({
+    iso: now.toISOString(),
+    date: new Intl.DateTimeFormat("es-AR", {
+      timeZone: "America/Argentina/Cordoba",
+      dateStyle: "full"
+    }).format(now),
+    time: new Intl.DateTimeFormat("es-AR", {
+      timeZone: "America/Argentina/Cordoba",
+      timeStyle: "medium"
+    }).format(now)
+  });
 });
 
-function requireKey(res) {
- if (!GEMINI_API_KEY) {
- res.status(500).json({
- error: "Falta configurar GEMINI_API_KEY en Render."
- });
- return false;
- }
- return true;
+function getAI(res) {
+  if (!GEMINI_API_KEY) {
+    res.status(503).json({ error: "Falta configurar GEMINI_API_KEY en Render." });
+    return null;
+  }
+  return new GoogleGenAI({ apiKey: GEMINI_API_KEY });
 }
 
-function cleanPrompt(value, max = 1200) {
- return typeof value === "string"
- ? value.trim().slice(0, max)
- : "";
-}
-
-async function callInteractions(model, input, responseFormat) {
- const body = { model, input };
- if (responseFormat) {
- body.response_format = responseFormat;
- }
- const response = await fetch(
- "https://generativelanguage.googleapis.com/v1beta/interactions",
- {
- method: "POST",
- headers: {
- "Content-Type": "application/json",
- "x-goog-api-key": GEMINI_API_KEY,
- "Api-Revision": "2026-05-20"
- },
- body: JSON.stringify(body)
- }
- );
- const data = await response.json().catch(() => ({}));
- if (!response.ok) {
- throw new Error(
- data?.error?.message ||
- `Google API respondió HTTP ${response.status}.`
- );
- }
- return data;
-}
-
-function getGeneratedOutput(data, type) {
- const direct = type === "image"
- ? data.output_image
- : data.output_audio;
- if (direct?.data) return direct;
- for (const step of [...(data.steps || [])].reverse()) {
- if (step.type !== "model_output") continue;
- const content = step.content || [];
- const result = content.find(item =>
- item.type === type && item.data
- );
- if (result) return result;
- }
- return null;
-}
-
-// CHAT INTELIGENTE
 app.post("/api/chat", async (req, res) => {
- try {
- if (!requireKey(res)) return;
- const messages = Array.isArray(req.body.messages)
- ? req.body.messages
- : [];
- const contents = messages
- .filter(m =>
- m && ["user", "assistant"].includes(m.role)
- )
- .slice(-20)
- .map(m => ({
- role: m.role === "assistant" ? "model" : "user",
- parts: [{
- text: String(m.content || "").slice(0, 8000)
- }]
- }))
- .filter(m => m.parts[0].text.trim());
+  try {
+    const ai = getAI(res);
+    if (!ai) return;
 
- if (!contents.length) {
- return res.status(400).json({
- error: "No recibí ningún mensaje."
- });
- }
+    const incoming = Array.isArray(req.body?.messages) ? req.body.messages : [];
+    const contents = incoming
+      .filter((m) => m && ["user", "assistant", "model"].includes(m.role))
+      .slice(-20)
+      .map((m) => ({
+        role: m.role === "assistant" || m.role === "model" ? "model" : "user",
+        parts: [{ text: String(m.content ?? "").trim().slice(0, 8000) }]
+      }))
+      .filter((m) => m.parts[0].text.length > 0);
 
- const response = await ai.models.generateContent({
- model: "gemini-3.5-flash-lite",
- contents
- });
+    if (!contents.length || contents[contents.length - 1].role !== "user") {
+      return res.status(400).json({ error: "Escribí un mensaje para conversar con URIEL." });
+    }
 
- return res.json({
- reply: response.text || "Gemini no devolvió texto."
- });
+    const response = await ai.models.generateContent({
+      model: "gemini-3.8-flash",
+      contents
+    });
 
- } catch (error) {
- console.error("Error Gemini:", error);
- return res.status(500).json({
- error: error.message || "Error al comunicarse con Gemini."
- });
- }
+    const reply = response.text?.trim();
+    if (!reply) {
+      return res.status(502).json({ error: "Gemini no devolvió texto. Intentá nuevamente." });
+    }
+    return res.json({ reply });
+  } catch (error) {
+    console.error("Error en /api/chat:", error);
+    return res.status(502).json({
+      error: error?.message || "No se pudo conectar con Gemini. Revisá la clave y los registros de Render."
+    });
+  }
 });
 
-// GENERADOR DE IMÁGENES
-app.post("/api/generate-image", async (req, res) => {
- try {
- if (!requireKey(res)) return;
- const prompt = cleanPrompt(req.body.prompt);
- if (!prompt) {
- return res.status(400).json({
- error: "Escribí una descripción para la imagen."
- });
- }
+// Imágenes y stickers requieren acceso habilitado al modelo y a Interactions API.
+async function generateImage(prompt, sticker = false) {
+  const modelPrompt = sticker
+    ? "Creá un sticker original, sujeto centrado, contorno blanco grueso, sin texto salvo que se solicite. " + prompt
+    : "Creá una imagen original de alta calidad basada en esta descripción: " + prompt;
 
- const data = await callInteractions(
- "gemini-nano-banana-2.1",
- `Generá una imagen original de alta calidad basada en esta instrucción: ${prompt}`,
- {
- type: "image",
- mime_type: "image/jpeg",
- aspect_ratio: "1:1",
- image_size: "1K"
- }
- );
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": GEMINI_API_KEY
+    },
+    body: JSON.stringify({
+      model: "gemini-nano-banana-2.1",
+      input: modelPrompt,
+      response_format: {
+        type: "image",
+        mime_type: "image/jpeg",
+        aspect_ratio: "1:1",
+        image_size: "1K"
+      }
+    })
+  });
 
- const image = getGeneratedOutput(data, "image");
- if (!image?.data) {
- throw new Error(
- "El modelo no devolvió una imagen. Revisá el acceso al modelo y la cuota."
- );
- }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error?.message || `Google API respondió HTTP ${response.status}.`);
+  }
 
- return res.json({
- image: image.data,
- mimeType: image.mime_type || "image/jpeg",
- prompt
- });
+  let image = data.output_image;
+  if (!image?.data) {
+    for (const step of [...(data.steps || [])].reverse()) {
+      if (step.type !== "model_output") continue;
+      image = (step.content || []).find((item) => item.type === "image" && item.data);
+      if (image?.data) break;
+    }
+  }
+  if (!image?.data) throw new Error("El modelo no devolvió una imagen. Verificá el acceso al modelo y la cuota.");
+  return { image: image.data, mimeType: image.mime_type || "image/jpeg" };
+}
 
- } catch (error) {
- console.error("Error al generar imagen:", error);
- return res.status(500).json({
- error: error.message || "No se pudo generar la imagen."
- });
- }
+async function imageRoute(req, res, sticker) {
+  if (!GEMINI_API_KEY) {
+    return res.status(503).json({ error: "Falta configurar GEMINI_API_KEY en Render." });
+  }
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim().slice(0, 1500) : "";
+  if (!prompt) return res.status(400).json({ error: "Escribí una descripción antes de generar." });
+
+  try {
+    const result = await generateImage(prompt, sticker);
+    return res.json({ ...result, prompt });
+  } catch (error) {
+    console.error("Error de generación de imagen:", error);
+    return res.status(502).json({ error: error?.message || "No se pudo generar la imagen." });
+  }
+}
+
+app.post("/api/generate-image", (req, res) => imageRoute(req, res, false));
+app.post("/api/generate-sticker", (req, res) => imageRoute(req, res, true));
+
+app.post("/api/generate-music", (_req, res) => {
+  res.status(501).json({
+    error: "La generación de música todavía no está conectada. El chat y las voces del navegador funcionan por separado."
+  });
 });
 
-// GENERADOR DE STICKERS
-app.post("/api/generate-sticker", async (req, res) => {
- try {
- if (!requireKey(res)) return;
- const prompt = cleanPrompt(req.body.prompt);
- if (!prompt) {
- return res.status(400).json({
- error: "Describí el sticker que querés crear."
- });
- }
-
- const stickerPrompt =
- `Diseñá un único sticker original, estilo ilustración limpia y expresiva, ` +
- `sujeto centrado, contorno blanco grueso tipo pegatina, sin texto salvo que se solicite, ` +
- `sin marcos ni elementos de interfaz. Fondo simple y uniforme. ` +
- `Descripción: ${prompt}`;
-
- const data = await callInteractions(
- "gemini-nano-banana-2.1",
- stickerPrompt,
- {
- type: "image",
- mime_type: "image/jpeg",
- aspect_ratio: "1:1",
- image_size: "1K"
- }
- );
-
- const image = getGeneratedOutput(data, "image");
- if (!image?.data) {
- throw new Error(
- "El modelo no devolvió el sticker. Probá otra descripción."
- );
- }
-
- return res.json({
- image: image.data,
- mimeType: image.mime_type || "image/jpeg",
- prompt
- });
-
- } catch (error) {
- console.error("Error al generar sticker:", error);
- return res.status(500).json({
- error: error.message || "No se pudo generar el sticker."
- });
- }
-});
-
-// GENERADOR DE MÚSICA
-app.post("/api/generate-music", async (req, res) => {
- try {
- if (!requireKey(res)) return;
- const prompt = cleanPrompt(req.body.prompt, 1800);
- const style = cleanPrompt(req.body.style, 100);
- const mode = req.body.mode === "instrumental"
- ? "instrumental"
- : "song";
-
- if (!prompt) {
- return res.status(400).json({
- error: "Describí la música que querés crear."
- });
- }
-
- const direction = mode === "instrumental"
- ? "Crear una pieza completamente instrumental, sin voz ni letra cantada."
- : "Crear una canción completa con voz cantada y letra original en español.";
-
- const musicPrompt =
- `${direction} ` +
- `Estilo musical: ${style || "a elección según la descripción"}. ` +
- `Idea y detalles: ${prompt}. ` +
- `No imitar la voz de artistas reales ni copiar canciones existentes.`;
-
- const data = await callInteractions(
- "lyria-3.5",
- musicPrompt,
- {
- type: "audio"
- }
- );
-
- const audio = getGeneratedOutput(data, "audio");
- if (!audio?.data) {
- throw new Error(
- "El modelo no devolvió audio. Revisá el acceso al modelo y la cuota."
- );
- }
-
- return res.json({
- audio: audio.data,
- mimeType: audio.mime_type || "audio/mpeg",
- lyrics: data.output_text || "",
- mode
- });
-
- } catch (error) {
- console.error("Error al generar música:", error);
- return res.status(500).json({
- error: error.message || "No se pudo generar la música."
- });
- }
-});
-
-// INICIAR SERVIDOR
 app.listen(PORT, "0.0.0.0", () => {
- console.log(`URIEL IA funcionando en puerto ${PORT}`);
+  console.log(`URIEL IA escuchando en el puerto ${PORT}`);
 });
   
   
